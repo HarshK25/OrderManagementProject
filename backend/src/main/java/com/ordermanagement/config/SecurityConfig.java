@@ -97,6 +97,9 @@ public class SecurityConfig {
                 // Public chatbot — no login required
                 .requestMatchers("/api/chat/**").permitAll()
 
+                // Razorpay server-to-server webhook (verified via X-Razorpay-Signature HMAC)
+                .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
+
                 // Developer test endpoints (only visible in dev profile anyway)
                 .requestMatchers("/api/test/**").permitAll()
 

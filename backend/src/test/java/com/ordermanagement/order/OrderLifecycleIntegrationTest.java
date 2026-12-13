@@ -152,7 +152,7 @@ class OrderLifecycleIntegrationTest extends AbstractIntegrationTest {
         String rzPayId = "pay_ret_" + UUID.randomUUID().toString().substring(0, 8);
         String rzRefundId = "rfnd_ret_" + UUID.randomUUID().toString().substring(0, 8);
         when(razorpayGateway.createOrder(anyLong(), anyString())).thenReturn(rzOrderId);
-        when(razorpayGateway.refundPayment(anyString(), anyLong())).thenReturn(rzRefundId);
+        when(razorpayGateway.refundPayment(anyString(), anyLong(), anyString())).thenReturn(rzRefundId);
 
         paymentService.createPayment(buyer, placed.getId());
         paymentService.verifyPayment(new VerifyPaymentRequest(

@@ -45,10 +45,19 @@ public class OrderController {
 
     @PostMapping("/api/orders")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Place an order from the cart")
-    public OrderResponse placeOrder(@AuthenticationPrincipal User user,
-                                    @Valid @RequestBody PlaceOrderRequest request) {
-        return orderService.placeOrder(user, request);
+    @Operation(summary = "Place an order from the cart (supports optional Idempotency-Key header)")
+    public OrderResponse placeOrder(
+            @AuthenticationPrincipal User user,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody PlaceOrderRequest request) {
+        try {
+            return orderService.placeOrder(user, request, idempotencyKey);
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+                return orderService.getByIdempotencyKey(user, idempotencyKey);
+            }
+            throw ex;
+        }
     }
 
     @GetMapping("/api/orders/me")

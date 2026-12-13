@@ -151,6 +151,9 @@ public class Order extends BaseEntity {
     @Column(name = "carrier", length = 100)
     private String carrier;
 
+    @Column(name = "idempotency_key", length = 100)
+    private String idempotencyKey;
+
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL,
                orphanRemoval = true, fetch = FetchType.LAZY)
     @Builder.Default

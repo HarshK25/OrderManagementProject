@@ -25,6 +25,7 @@ public abstract class AbstractIntegrationTest {
 
     protected static final String TEST_RZP_KEY_ID = "rzp_test_integration";
     protected static final String TEST_RZP_SECRET = "test_razorpay_secret_key_123456";
+    protected static final String TEST_WEBHOOK_SECRET = "whsec_test_integration_secret_123";
 
     static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
@@ -75,6 +76,8 @@ public abstract class AbstractIntegrationTest {
                 () -> "IntegrationTestJwtSecretKeyThatIsDefinitelyLongEnoughForHS512SigningAlgorithm64BytesPlus");
         registry.add("app.razorpay.key-id", () -> TEST_RZP_KEY_ID);
         registry.add("app.razorpay.key-secret", () -> TEST_RZP_SECRET);
+        registry.add("app.razorpay.webhook-secret", () -> TEST_WEBHOOK_SECRET);
+        registry.add("app.payment.reconcile-interval-ms", () -> 600_000L);
         // Short 1.5s TTL so RabbitMQ delay-queue expiry can be tested end-to-end quickly
         registry.add("app.payment.window-minutes", () -> 1);
         registry.add("app.payment.window-ms", () -> 1500L);

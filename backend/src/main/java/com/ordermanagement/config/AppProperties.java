@@ -36,6 +36,8 @@ public class AppProperties {
         private int windowMinutes;
         /** Optional millisecond override (primarily for integration tests). */
         private long windowMs;
+        private long reconcileIntervalMs = 120_000L;
+        private long reconcileMinAgeSeconds = 120L;
 
         public long resolveWindowMs() {
             return windowMs > 0 ? windowMs : (long) windowMinutes * 60_000L;
@@ -46,6 +48,7 @@ public class AppProperties {
     public static class Razorpay {
         private String keyId;
         private String keySecret;
+        private String webhookSecret;
     }
 
     @Getter @Setter

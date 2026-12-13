@@ -17,6 +17,8 @@ import com.ordermanagement.returns.dto.ReturnResponse;
 import com.ordermanagement.returns.entity.ReturnRequest;
 import com.ordermanagement.returns.repository.ReturnRepository;
 import com.razorpay.RazorpayException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -62,6 +64,7 @@ public class ReturnService {
     private final PaymentRepository paymentRepository;
     private final RazorpayGateway razorpayGateway;
     private final JavaMailSender mailSender;
+    private final EntityManager entityManager;
 
     // ── Customer: request return ─────────────────────────────────────────────
 
@@ -208,16 +211,30 @@ public class ReturnService {
     @Transactional
     public ReturnResponse markPickupCompleted(Long returnId) {
         ReturnRequest rr = findReturnOrThrow(returnId);
-        Order order = rr.getOrder();
+        Order order = entityManager.find(Order.class, rr.getOrder().getId(), LockModeType.PESSIMISTIC_WRITE);
+        if (order == null) {
+            throw new ResourceNotFoundException("Order", rr.getOrder().getId());
+        }
+
+        // Idempotency guard — never issue a duplicate Razorpay refund on retries/double-clicks
+        if (order.getStatus() == OrderStatus.REFUNDED || rr.getRazorpayRefundId() != null) {
+            log.info("Idempotent return pickup/refund call for return {} (order {}) — already refunded",
+                    returnId, order.getOrderNumber());
+            return ReturnResponse.from(rr);
+        }
 
         // 1. Transition to PICKUP_COMPLETED
-        order.transitionTo(OrderStatus.PICKUP_COMPLETED,
-                "Item picked up by courier. Initiating refund.", "admin");
-        orderRepository.save(order);
+        if (order.getStatus() != OrderStatus.PICKUP_COMPLETED) {
+            order.transitionTo(OrderStatus.PICKUP_COMPLETED,
+                    "Item picked up by courier. Initiating refund.", "admin");
+            orderRepository.save(order);
+        }
 
-        // 2. Attempt Razorpay refund
+        // 2. Assign deterministic refund idempotency key & invoke Razorpay refund
+        String refundIdempotencyKey = "refund-return-" + rr.getId();
+        rr.setRefundIdempotencyKey(refundIdempotencyKey);
         BigDecimal refundAmount = order.getTotal();
-        String razorpayRefundId = initiateRazorpayRefund(order, refundAmount, rr);
+        String razorpayRefundId = initiateRazorpayRefund(order, refundAmount, refundIdempotencyKey);
 
         // 3. Transition to REFUNDED
         order.transitionTo(OrderStatus.REFUNDED,
@@ -245,7 +262,7 @@ public class ReturnService {
 
     // ── Razorpay Refund ───────────────────────────────────────────────────────
 
-    private String initiateRazorpayRefund(Order order, BigDecimal amount, ReturnRequest rr) {
+    private String initiateRazorpayRefund(Order order, BigDecimal amount, String refundIdempotencyKey) {
         // Find the verified payment record for this order
         Optional<Payment> paymentOpt = paymentRepository.findByOrderIdAndStatus(
                 order.getId(), PaymentStatus.SUCCESS);
@@ -261,7 +278,7 @@ public class ReturnService {
         try {
             // Amount must be in paise (1 INR = 100 paise)
             long amountInPaise = amount.multiply(BigDecimal.valueOf(100)).longValue();
-            String refundId = razorpayGateway.refundPayment(razorpayPaymentId, amountInPaise);
+            String refundId = razorpayGateway.refundPayment(razorpayPaymentId, amountInPaise, refundIdempotencyKey);
 
             log.info("Razorpay refund created: id={} amount={} paise for order {}",
                     refundId, amountInPaise, order.getOrderNumber());

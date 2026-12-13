@@ -105,6 +105,23 @@ public class OrderService {
      */
     @Transactional
     public OrderResponse placeOrder(User user, PlaceOrderRequest request) {
+        return placeOrder(user, request, null);
+    }
+
+    @Transactional
+    public OrderResponse placeOrder(User user, PlaceOrderRequest request, String idempotencyKey) {
+        String normalizedKey = normalizeIdempotencyKey(idempotencyKey);
+        if (normalizedKey != null) {
+            Order existing = orderRepository
+                    .findByUserIdAndIdempotencyKeyWithDetails(user.getId(), normalizedKey)
+                    .orElse(null);
+            if (existing != null) {
+                log.info("Idempotent replay for user={} key={} → returning order {}",
+                        user.getEmail(), normalizedKey, existing.getOrderNumber());
+                return OrderResponse.detail(existing);
+            }
+        }
+
         // 1. Load cart
         Cart cart = cartService.getOrCreateCart(user);
         if (cart.getId() == null || cart.getItems().isEmpty()) {
@@ -187,6 +204,7 @@ public class OrderService {
                 .couponDiscount(couponDiscount)
                 .total(total)
                 .paymentMethod(paymentMethod)
+                .idempotencyKey(normalizedKey)
                 .shippingName(request.getShippingName())
                 .shippingPhone(request.getShippingPhone())
                 .shippingAddress(request.getShippingAddress())
@@ -214,7 +232,9 @@ public class OrderService {
                         .build()
         );
 
-        Order saved = orderRepository.save(order);
+        Order saved = (normalizedKey != null)
+                ? orderRepository.saveAndFlush(order)
+                : orderRepository.save(order);
 
         // 4. Clear cart
         cartService.clearCart(user);
@@ -246,6 +266,18 @@ public class OrderService {
     }
 
     // ── Customer: my orders ───────────────────────────────────────────
+
+    @Transactional(readOnly = true)
+    public OrderResponse getByIdempotencyKey(User user, String idempotencyKey) {
+        String normalizedKey = normalizeIdempotencyKey(idempotencyKey);
+        if (normalizedKey == null) {
+            throw new BadRequestException("Idempotency-Key header is blank");
+        }
+        Order existing = orderRepository
+                .findByUserIdAndIdempotencyKeyWithDetails(user.getId(), normalizedKey)
+                .orElseThrow(() -> new ResourceNotFoundException("Order for idempotency key", 0L));
+        return OrderResponse.detail(existing);
+    }
 
     @Transactional(readOnly = true)
     public PagedResponse<OrderResponse> getMyOrders(User user, Pageable pageable) {
@@ -424,6 +456,17 @@ public class OrderService {
     }
 
     // ── Helpers ───────────────────────────────────────────────────────
+
+    private String normalizeIdempotencyKey(String rawKey) {
+        if (rawKey == null || rawKey.isBlank()) {
+            return null;
+        }
+        String trimmed = rawKey.trim();
+        if (trimmed.length() > 100) {
+            throw new BadRequestException("Idempotency-Key must be at most 100 characters");
+        }
+        return trimmed;
+    }
 
     /**
      * Restores stock for all items in an order.

@@ -1,8 +1,8 @@
 # 🛒 ShopVerse — E-Commerce & Order Management Platform
 
 [![CI](https://github.com/HarshK25/OrderManagementProject/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshK25/OrderManagementProject/actions/workflows/ci.yml)
-![Coverage](https://img.shields.io/badge/JaCoCo%20Line%20Coverage-25.8%25-blue)
-![Tests](https://img.shields.io/badge/Tests-209%20Passing%20(203%20Unit%20%2B%206%20Testcontainers)-brightgreen)
+![Coverage](https://img.shields.io/badge/JaCoCo%20Line%20Coverage-27.8%25-blue)
+![Tests](https://img.shields.io/badge/Tests-215%20Passing%20(203%20Unit%20%2B%2012%20Testcontainers)-brightgreen)
 
 A production-oriented full-stack e-commerce, multi-vendor, and order management platform built with **Java 21 / Spring Boot 3.3.5**, **PostgreSQL 16**, **Redis 7**, **RabbitMQ 3.13**, **Razorpay**, **Groq AI**, and **React 18**.
 
@@ -51,7 +51,7 @@ Spring Boot 3.3 API (port 8080)
 - **Shopping & Personalization:** Live cart with stock validation, Wishlist (`/api/wishlist`), Saved Address Book (`/api/addresses`), Verified-Purchase Reviews & Star Distribution (`/api/products/{id}/reviews`), and Frequently Bought Together recommendations.
 - **Coupons & Discounts:** Percentage/fixed discount coupons with min-order and max-discount caps (`WELCOME10`, `FLAT200`), validated at checkout and managed by admins.
 - **Order Lifecycle & Tracking:** Complete status timeline with courier & `tracking_number` fields, real-time countdown for unpaid orders, In-App Notifications, and on-the-fly **PDF Tax Invoice** downloads (`/api/orders/{id}/invoice`).
-- **Razorpay Payments & 7-Day Returns:** Razorpay order creation, HMAC-SHA256 signature verification, Cash on Delivery (COD) support, and a 7-day post-delivery Return & Automated Razorpay Refund workflow (`RETURN_REQUESTED → RETURN_APPROVED → PICKUP_COMPLETED → REFUNDED`).
+- **Razorpay Payments & 7-Day Returns:** Razorpay order creation, HMAC-SHA256 signature verification, server-to-server webhooks (`POST /api/payments/webhook` for `payment.captured` and `refund.processed`), `Idempotency-Key` checkout & refund protection, scheduled payment reconciliation (`PaymentReconciliationJob`), Cash on Delivery (COD) support, and a 7-day post-delivery Return & Automated Razorpay Refund workflow (`RETURN_REQUESTED → RETURN_APPROVED → PICKUP_COMPLETED → REFUNDED`).
 
 ### Multi-Vendor Seller Hub
 - **Seller Onboarding:** Any authenticated customer can register a store (`/sell`, `POST /api/seller/register`) with business type, optional GSTIN, pickup address, and bank details.
@@ -137,10 +137,11 @@ npm run dev    # → http://localhost:5173
 ## Testing, Concurrency Proof & CI/CD
 
 - **Unit Tests (`./mvnw test`):** `203` tests passing — covers `OrderServiceTest` (6 Mockito service tests) and `OrderStateMachineTest` (197 parameterized tests exhausting all `14 × 14` `OrderStatus` transitions and audit history).
-- **Testcontainers Integration & Concurrency (`./mvnw verify`):** `6` integration tests running against real **PostgreSQL 16**, **Redis 7**, and **RabbitMQ 3.13** containers:
+- **Testcontainers Integration & Concurrency (`./mvnw verify`):** `12` integration tests running against real **PostgreSQL 16**, **Redis 7**, and **RabbitMQ 3.13** containers:
   - **100-Thread Concurrency Test (`StockConcurrencyIntegrationTest`):** Fires 100 simultaneous checkout threads against 10 units of stock and verifies **exactly 10 orders succeed**, **90 fail with `InsufficientStockException`**, and final stock is `0`.
   - **End-to-End Lifecycle (`OrderLifecycleIntegrationTest`):** Verifies order placement, real HMAC-SHA256 Razorpay signature verification & idempotency, RabbitMQ delay-queue TTL expiry + atomic stock restore, order cancellation, 7-day return/refund workflow, and Redis JWT blacklisting.
-- **Coverage & CI (`.github/workflows/ci.yml`):** Merged JaCoCo report generated at `backend/target/site/jacoco/index.html` (`25.8%` line / `22.0%` instruction across the core backend), plus automated Maven `verify`, Vite frontend build, and backend/frontend Docker image builds on every push.
+  - **Payment Reliability (`PaymentReliabilityIntegrationTest`):** Verifies `payment.captured` & `refund.processed` webhooks with `X-Razorpay-Signature` HMAC validation, `Idempotency-Key` duplicate-order prevention on `POST /api/orders`, refund idempotency, and `PaymentReconciliationJob`.
+- **Coverage & CI (`.github/workflows/ci.yml`):** Merged JaCoCo report generated at `backend/target/site/jacoco/index.html` (`27.8%` line / `23.7%` instruction across the core backend), plus automated Maven `verify`, Vite frontend build, and backend/frontend Docker image builds on every push.
 
 ---
 
@@ -152,7 +153,7 @@ npm run dev    # → http://localhost:5173
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | Redis 7 connection settings |
 | `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD` | RabbitMQ 3.13 broker settings |
 | `JWT_SECRET` | HS512 signing key (≥ 512-bit — generate with `openssl rand -base64 64`) |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay test/live API credentials |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Razorpay test/live API credentials and webhook HMAC secret |
 | `MAIL_USERNAME`, `MAIL_PASSWORD` | Gmail address and 16-character App Password |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Seeded admin account configured via `.env` |
 | `PAYMENT_WINDOW_MINUTES` | Unpaid order expiry window in minutes (default: `15`) |
@@ -170,7 +171,7 @@ npm run dev    # → http://localhost:5173
 | **Cart, Wishlist & Addresses** | `GET/POST/PUT/DELETE /api/cart/**`, `GET/POST/DELETE /api/wishlist/**`, `GET/POST/PUT/DELETE /api/addresses/**` |
 | **Coupons & Notifications** | `GET /api/coupons/validate`, `GET /api/notifications`, `PATCH /api/notifications/read-all` |
 | **Orders & Invoices** | `POST /api/orders`, `GET /api/orders/me`, `GET /api/orders/{id}`, `PATCH /api/orders/{id}/cancel`, `GET /api/orders/{id}/invoice` |
-| **Payments & Returns** | `POST /api/payments/create/{orderId}`, `/verify`, `POST/GET /api/orders/{orderId}/return` |
+| **Payments & Returns** | `POST /api/payments/create/{orderId}`, `/verify`, `/webhook`, `POST/GET /api/orders/{orderId}/return` |
 | **Reviews** | `GET/POST /api/products/{productId}/reviews`, `/summary`, `/can-review`, `/ai-suggestions` |
 | **Seller Hub** | `GET /api/seller/me`, `POST /api/seller/register`, `/products`, `/ai/generate-description`, `PATCH /api/seller/products/{id}/stock`, `/toggle-active` |
 | **AI — Public Chat** | `POST /api/chat/message` |
@@ -194,9 +195,9 @@ Interactive OpenAPI documentation: **`http://localhost:8080/swagger-ui.html`**
 - [x] AI Commerce Suite (Actionable Chatbot, Product Comparison, Admin AI Insights, Return-Risk Clustering, AI Notification Drafter)
 - [x] Admin Command Center (Analytics Dashboard, CSV Export, Audit Logs, User/Seller/Coupon Management)
 - [x] Testcontainers Integration Suite (Postgres, Redis, RabbitMQ) + 100-Thread Stock Concurrency Test + GitHub Actions CI & JaCoCo Coverage
+- [x] Razorpay Webhooks (`payment.captured`, `refund.processed`), Payment/Order Idempotency Keys & Reconciliation Job
 
 ### Planned (Production Hardening)
-- [ ] Razorpay Webhooks (`payment.captured`, `refund.processed`), Payment/Order Idempotency Keys & Reconciliation Job
 - [ ] Transactional Outbox Pattern & DLQ Depth Monitoring
 - [ ] Bucket4j + Redis Rate Limiting, Redis-Backed Chat Session Memory (with TTL), Security Headers & Account Lockout
 - [ ] Prometheus + Grafana Observability Stack, Correlation-ID JSON Logging & `k6` Load-Test Benchmarks

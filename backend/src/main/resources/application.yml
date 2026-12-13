@@ -105,10 +105,13 @@ app:
 
   payment:
     window-minutes: ${PAYMENT_WINDOW_MINUTES:15}
+    reconcile-interval-ms: ${PAYMENT_RECONCILE_INTERVAL_MS:120000}
+    reconcile-min-age-seconds: ${PAYMENT_RECONCILE_MIN_AGE_SECONDS:120}
 
   razorpay:
     key-id: ${RAZORPAY_KEY_ID:}
     key-secret: ${RAZORPAY_KEY_SECRET:}
+    webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
 
   admin:
     seed-email: ${ADMIN_EMAIL:admin@ordermanagement.com}

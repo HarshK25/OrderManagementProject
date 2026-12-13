@@ -52,4 +52,14 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     /** Sequential order number generation helper. */
     long countByOrderNumberStartingWith(String prefix);
+
+    /** Idempotency-Key lookup with items + history eagerly/safely available. */
+    @Query("""
+            SELECT DISTINCT o FROM Order o
+            LEFT JOIN FETCH o.items i
+            LEFT JOIN FETCH i.product
+            WHERE o.user.id = :userId AND o.idempotencyKey = :idempotencyKey
+            """)
+    Optional<Order> findByUserIdAndIdempotencyKeyWithDetails(@Param("userId") Long userId,
+                                                             @Param("idempotencyKey") String idempotencyKey);
 }

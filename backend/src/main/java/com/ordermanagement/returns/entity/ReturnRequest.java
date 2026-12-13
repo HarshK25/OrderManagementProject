@@ -50,6 +50,9 @@ public class ReturnRequest {
     @Column(name = "refund_amount", precision = 12, scale = 2)
     private BigDecimal refundAmount;
 
+    @Column(name = "refund_idempotency_key", length = 100, unique = true)
+    private String refundIdempotencyKey;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
