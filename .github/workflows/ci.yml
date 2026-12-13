@@ -35,24 +35,32 @@ jobs:
 
       - name: Summarize JaCoCo coverage
         if: always()
+        shell: python
         run: |
-          if [ -f target/site/jacoco/jacoco.xml ]; then
-            python3 - << 'EOF'
+          import os
           import xml.etree.ElementTree as ET
-          root = ET.parse("target/site/jacoco/jacoco.xml").getroot()
-          lines = ["### JaCoCo Backend Coverage", "", "| Metric | Covered | Missed | Coverage |", "|---|---:|---:|---:|"]
-          for c in root.findall("counter"):
-              t = c.attrib["type"]
-              cov = int(c.attrib["covered"])
-              mis = int(c.attrib["missed"])
-              pct = (cov * 100.0 / (cov + mis)) if (cov + mis) else 0.0
-              lines.append(f"| {t} | {cov} | {mis} | {pct:.1f}% |")
-          summary = "\n".join(lines)
-          print(summary)
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-              f.write(summary + "\n")
-          EOF
-          fi
+
+          xml_path = "target/site/jacoco/jacoco.xml"
+          if os.path.exists(xml_path):
+              root = ET.parse(xml_path).getroot()
+              lines = [
+                  "### JaCoCo Backend Coverage",
+                  "",
+                  "| Metric | Covered | Missed | Coverage |",
+                  "|---|---:|---:|---:|",
+              ]
+              for c in root.findall("counter"):
+                  t = c.attrib["type"]
+                  cov = int(c.attrib["covered"])
+                  mis = int(c.attrib["missed"])
+                  pct = (cov * 100.0 / (cov + mis)) if (cov + mis) else 0.0
+                  lines.append(f"| {t} | {cov} | {mis} | {pct:.1f}% |")
+              summary = "\n".join(lines)
+              print(summary)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+                  f.write(summary + "\n")
+          else:
+              print("No jacoco.xml found at", xml_path)
 
       - name: Upload JaCoCo coverage report
         if: always()
