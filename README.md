@@ -1,8 +1,8 @@
 # 🛒 ShopVerse — E-Commerce & Order Management Platform
 
 [![CI](https://github.com/HarshK25/OrderManagementProject/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshK25/OrderManagementProject/actions/workflows/ci.yml)
-![Coverage](https://img.shields.io/badge/JaCoCo%20Line%20Coverage-27.8%25-blue)
-![Tests](https://img.shields.io/badge/Tests-215%20Passing%20(203%20Unit%20%2B%2012%20Testcontainers)-brightgreen)
+![Coverage](https://img.shields.io/badge/JaCoCo%20Line%20Coverage-28.8%25-blue)
+![Tests](https://img.shields.io/badge/Tests-218%20Passing%20(203%20Unit%20%2B%2015%20Testcontainers)-brightgreen)
 
 A production-oriented full-stack e-commerce, multi-vendor, and order management platform built with **Java 21 / Spring Boot 3.3.5**, **PostgreSQL 16**, **Redis 7**, **RabbitMQ 3.13**, **Razorpay**, **Groq AI**, and **React 18**.
 
@@ -16,7 +16,7 @@ A production-oriented full-stack e-commerce, multi-vendor, and order management 
 React 18 (Vite + Tailwind CSS + Nginx)
    │ HTTP/JSON + JWT
 Spring Boot 3.3 API (port 8080)
-   ├── PostgreSQL 16 – business data, Flyway migrations (V1–V9), sequences, GIN search index
+   ├── PostgreSQL 16 – business data, Flyway migrations (V1–V11), sequences, composite & pg_trgm GIN indexes
    ├── Redis 7       – JWT logout blacklist, OTPs, trending search ZSet, Spring Cache
    ├── RabbitMQ 3.13 – 15-min order expiry delay queue, async email retries (10s/60s/DLQ), domain event queues
    ├── Razorpay      – payment gateway (orders, HMAC-SHA256 verification, automated refunds)
@@ -31,7 +31,7 @@ Spring Boot 3.3 API (port 8080)
 | Layer | Technology |
 |---|---|
 | **Backend** | Java 21, Spring Boot 3.3.5, Maven, Spring Security (Stateless JWT + Refresh Rotation) |
-| **Database** | PostgreSQL 16, Flyway Migrations (`V1`–`V9`), Spring Data JPA / Hibernate |
+| **Database** | PostgreSQL 16, Flyway Migrations (`V1`–`V11`), Spring Data JPA / Hibernate |
 | **Cache & State** | Redis 7 (JWT logout blacklist, registration/reset OTPs, search trends ZSet, `RedisCacheManager`) |
 | **Messaging** | RabbitMQ 3.13 (topic exchanges, queue-level TTL delay queue, 10s/60s retry queues, DLQ) |
 | **Payments & Docs** | Razorpay Java SDK (HMAC-SHA256 verification & refunds), OpenPDF (tax invoice PDFs) |
@@ -137,11 +137,12 @@ npm run dev    # → http://localhost:5173
 ## Testing, Concurrency Proof & CI/CD
 
 - **Unit Tests (`./mvnw test`):** `203` tests passing — covers `OrderServiceTest` (6 Mockito service tests) and `OrderStateMachineTest` (197 parameterized tests exhausting all `14 × 14` `OrderStatus` transitions and audit history).
-- **Testcontainers Integration & Concurrency (`./mvnw verify`):** `12` integration tests running against real **PostgreSQL 16**, **Redis 7**, and **RabbitMQ 3.13** containers:
+- **Testcontainers Integration & Concurrency (`./mvnw verify`):** `15` integration tests running against real **PostgreSQL 16**, **Redis 7**, and **RabbitMQ 3.13** containers:
   - **100-Thread Concurrency Test (`StockConcurrencyIntegrationTest`):** Fires 100 simultaneous checkout threads against 10 units of stock and verifies **exactly 10 orders succeed**, **90 fail with `InsufficientStockException`**, and final stock is `0`.
   - **End-to-End Lifecycle (`OrderLifecycleIntegrationTest`):** Verifies order placement, real HMAC-SHA256 Razorpay signature verification & idempotency, RabbitMQ delay-queue TTL expiry + atomic stock restore, order cancellation, 7-day return/refund workflow, and Redis JWT blacklisting.
   - **Payment Reliability (`PaymentReliabilityIntegrationTest`):** Verifies `payment.captured` & `refund.processed` webhooks with `X-Razorpay-Signature` HMAC validation, `Idempotency-Key` duplicate-order prevention on `POST /api/orders`, refund idempotency, and `PaymentReconciliationJob`.
-- **Coverage & CI (`.github/workflows/ci.yml`):** Merged JaCoCo report generated at `backend/target/site/jacoco/index.html` (`27.8%` line / `23.7%` instruction across the core backend), plus automated Maven `verify`, Vite frontend build, and backend/frontend Docker image builds on every push.
+  - **Index & Query Plan Verification (`DatabaseIndexIntegrationTest`):** Verifies `pg_trgm` GIN trigram search indexes, composite `orders`/`products`/`payments`/`order_items` indexes (`V11`), `EXPLAIN` planner usage, and N+1-free bulk review aggregation.
+- **Coverage & CI (`.github/workflows/ci.yml`):** Merged JaCoCo report generated at `backend/target/site/jacoco/index.html` (`28.8%` line / `24.8%` instruction across the core backend), plus automated Maven `verify`, Vite frontend build, and backend/frontend Docker image builds on every push.
 
 ---
 

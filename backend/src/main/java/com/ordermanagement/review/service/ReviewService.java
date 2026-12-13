@@ -190,11 +190,40 @@ public class ReviewService {
 
     @Transactional(readOnly = true)
     public Map<Long, ProductRatingSummary> getBulkSummaries(List<Long> productIds) {
-        if (productIds == null || productIds.isEmpty())
+        if (productIds == null || productIds.isEmpty()) {
             return Map.of();
-        Map<Long, ProductRatingSummary> result = new java.util.LinkedHashMap<>();
+        }
+
+        Map<Long, Map<Integer, Long>> countsByProduct = new LinkedHashMap<>();
         for (Long pid : productIds) {
-            result.put(pid, getRatingSummary(pid));
+            Map<Integer, Long> dist = new LinkedHashMap<>();
+            for (int star = 5; star >= 1; star--) {
+                dist.put(star, 0L);
+            }
+            countsByProduct.put(pid, dist);
+        }
+
+        for (Object[] row : reviewRepository.bulkRatingDistributionByProductIds(productIds)) {
+            Long pid = ((Number) row[0]).longValue();
+            int star = ((Number) row[1]).intValue();
+            long count = ((Number) row[2]).longValue();
+            Map<Integer, Long> dist = countsByProduct.get(pid);
+            if (dist != null) {
+                dist.put(star, count);
+            }
+        }
+
+        Map<Long, ProductRatingSummary> result = new LinkedHashMap<>();
+        for (Map.Entry<Long, Map<Integer, Long>> entry : countsByProduct.entrySet()) {
+            Map<Integer, Long> dist = entry.getValue();
+            long total = 0L;
+            long weightedSum = 0L;
+            for (Map.Entry<Integer, Long> starCount : dist.entrySet()) {
+                total += starCount.getValue();
+                weightedSum += starCount.getKey() * starCount.getValue();
+            }
+            double avg = total > 0 ? Math.round(((double) weightedSum / total) * 10.0) / 10.0 : 0.0;
+            result.put(entry.getKey(), new ProductRatingSummary(avg, total, dist));
         }
         return result;
     }

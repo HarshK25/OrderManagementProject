@@ -34,6 +34,10 @@ public interface ReviewRepository extends JpaRepository<ProductReview, Long> {
     @Query("SELECT r.rating, COUNT(r) FROM ProductReview r WHERE r.product.id = :productId GROUP BY r.rating ORDER BY r.rating DESC")
     java.util.List<Object[]> ratingDistributionByProductId(@Param("productId") Long productId);
 
+    /** Single-query bulk rating distribution across multiple products (eliminates N+1 on listing pages). */
+    @Query("SELECT r.product.id, r.rating, COUNT(r) FROM ProductReview r WHERE r.product.id IN :productIds GROUP BY r.product.id, r.rating")
+    java.util.List<Object[]> bulkRatingDistributionByProductIds(@Param("productIds") java.util.List<Long> productIds);
+
     /** Check user reviewed via a specific order. */
     boolean existsByUserIdAndOrderId(Long userId, Long orderId);
 }
