@@ -4,8 +4,7 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.jsontype.impl.LaissezFaireSubTypeValidator;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.support.NoOpCacheManager;
@@ -26,19 +25,14 @@ import java.time.Duration;
  *  - Uses JSON serialization (not Java serialization) so cached data is human-readable
  *  - Configures a default TTL of 10 minutes for @Cacheable entries
  *  - StringRedisSerializer for keys keeps Redis keys readable
- *  - All Redis beans are @ConditionalOnBean(RedisConnectionFactory.class) so the app
- *    starts cleanly even when Redis is unavailable (e.g. local dev without Redis)
- *  - Falls back to NoOpCacheManager when Redis is absent, so @Cacheable annotations
- *    compile and run without caching (every call hits the DB, which is fine for dev)
+ *  - Uses ObjectProvider<RedisConnectionFactory> so CacheManager falls back to
+ *    NoOpCacheManager when Redis autoconfiguration is disabled.
  */
 @Configuration
 @EnableCaching
 public class RedisConfig {
 
-    // ── Redis-backed beans (only when Redis is connected) ──────────────────
-
     @Bean
-    @ConditionalOnBean(RedisConnectionFactory.class)
     public ObjectMapper redisObjectMapper() {
         ObjectMapper mapper = new ObjectMapper();
         mapper.registerModule(new JavaTimeModule());
@@ -52,14 +46,12 @@ public class RedisConfig {
     }
 
     @Bean
-    @ConditionalOnBean(RedisConnectionFactory.class)
     public GenericJackson2JsonRedisSerializer genericJackson2JsonRedisSerializer(
             ObjectMapper redisObjectMapper) {
         return new GenericJackson2JsonRedisSerializer(redisObjectMapper);
     }
 
     @Bean
-    @ConditionalOnBean(RedisConnectionFactory.class)
     public RedisTemplate<String, Object> redisTemplate(
             RedisConnectionFactory connectionFactory,
             GenericJackson2JsonRedisSerializer serializer) {
@@ -75,10 +67,14 @@ public class RedisConfig {
     }
 
     @Bean
-    @ConditionalOnBean(RedisConnectionFactory.class)
-    public RedisCacheManager redisCacheManager(
-            RedisConnectionFactory connectionFactory,
+    public CacheManager cacheManager(
+            ObjectProvider<RedisConnectionFactory> connectionFactoryProvider,
             GenericJackson2JsonRedisSerializer serializer) {
+
+        RedisConnectionFactory connectionFactory = connectionFactoryProvider.getIfAvailable();
+        if (connectionFactory == null) {
+            return new NoOpCacheManager();
+        }
 
         RedisCacheConfiguration config = RedisCacheConfiguration.defaultCacheConfig()
                 .entryTtl(Duration.ofMinutes(10))
@@ -91,18 +87,5 @@ public class RedisConfig {
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(config)
                 .build();
-    }
-
-    // ── No-op fallback (when Redis is not available) ───────────────────────
-
-    /**
-     * When Redis is not wired (no RedisConnectionFactory), register a no-op cache
-     * manager so the app context starts without errors. All @Cacheable calls will
-     * simply pass through to the underlying method — correct behaviour, just slower.
-     */
-    @Bean
-    @ConditionalOnMissingBean(CacheManager.class)
-    public CacheManager noOpCacheManager() {
-        return new NoOpCacheManager();
     }
 }

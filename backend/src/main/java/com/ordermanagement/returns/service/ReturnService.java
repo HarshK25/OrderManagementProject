@@ -10,16 +10,15 @@ import com.ordermanagement.order.repository.OrderRepository;
 import com.ordermanagement.payment.entity.Payment;
 import com.ordermanagement.payment.entity.PaymentStatus;
 import com.ordermanagement.payment.repository.PaymentRepository;
+import com.ordermanagement.payment.service.RazorpayGateway;
 import com.ordermanagement.returns.dto.AdminReturnActionDto;
 import com.ordermanagement.returns.dto.ReturnRequestDto;
 import com.ordermanagement.returns.dto.ReturnResponse;
 import com.ordermanagement.returns.entity.ReturnRequest;
 import com.ordermanagement.returns.repository.ReturnRepository;
-import com.razorpay.RazorpayClient;
 import com.razorpay.RazorpayException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.json.JSONObject;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
@@ -61,7 +60,7 @@ public class ReturnService {
     private final ReturnRepository returnRepository;
     private final OrderRepository orderRepository;
     private final PaymentRepository paymentRepository;
-    private final AppProperties appProperties;
+    private final RazorpayGateway razorpayGateway;
     private final JavaMailSender mailSender;
 
     // ── Customer: request return ─────────────────────────────────────────────
@@ -260,20 +259,9 @@ public class ReturnService {
         String razorpayPaymentId = paymentOpt.get().getRazorpayPaymentId();
 
         try {
-            RazorpayClient client = new RazorpayClient(
-                    appProperties.getRazorpay().getKeyId(),
-                    appProperties.getRazorpay().getKeySecret()
-            );
-
             // Amount must be in paise (1 INR = 100 paise)
             long amountInPaise = amount.multiply(BigDecimal.valueOf(100)).longValue();
-
-            JSONObject refundRequest = new JSONObject();
-            refundRequest.put("amount", amountInPaise);
-            refundRequest.put("speed", "normal"); // normal = 5-7 days, optimum = instant if available
-
-            com.razorpay.Refund refund = client.payments.refund(razorpayPaymentId, refundRequest);
-            String refundId = refund.get("id");
+            String refundId = razorpayGateway.refundPayment(razorpayPaymentId, amountInPaise);
 
             log.info("Razorpay refund created: id={} amount={} paise for order {}",
                     refundId, amountInPaise, order.getOrderNumber());

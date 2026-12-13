@@ -34,6 +34,12 @@ public class AppProperties {
     @Getter @Setter
     public static class Payment {
         private int windowMinutes;
+        /** Optional millisecond override (primarily for integration tests). */
+        private long windowMs;
+
+        public long resolveWindowMs() {
+            return windowMs > 0 ? windowMs : (long) windowMinutes * 60_000L;
+        }
     }
 
     @Getter @Setter

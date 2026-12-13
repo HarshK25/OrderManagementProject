@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  backend:
+    name: Backend Test & Coverage
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+          cache-dependency-path: backend/pom.xml
+
+      - name: Grant execute permission for Maven wrapper
+        run: chmod +x mvnw
+
+      - name: Run unit + Testcontainers integration tests with JaCoCo
+        run: ./mvnw verify -B
+
+      - name: Summarize JaCoCo coverage
+        if: always()
+        run: |
+          if [ -f target/site/jacoco/jacoco.xml ]; then
+            python3 - << 'EOF'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("target/site/jacoco/jacoco.xml").getroot()
+          lines = ["### JaCoCo Backend Coverage", "", "| Metric | Covered | Missed | Coverage |", "|---|---:|---:|---:|"]
+          for c in root.findall("counter"):
+              t = c.attrib["type"]
+              cov = int(c.attrib["covered"])
+              mis = int(c.attrib["missed"])
+              pct = (cov * 100.0 / (cov + mis)) if (cov + mis) else 0.0
+              lines.append(f"| {t} | {cov} | {mis} | {pct:.1f}% |")
+          summary = "\n".join(lines)
+          print(summary)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(summary + "\n")
+          EOF
+          fi
+
+      - name: Upload JaCoCo coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: backend/target/site/jacoco
+
+  frontend:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies and build
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install --no-audit; fi
+          npm run build
+
+  docker:
+    name: Docker Image Build
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: false
+          tags: shopverse-backend:${{ github.sha }}
+
+      - name: Build frontend Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: false
+          tags: shopverse-frontend:${{ github.sha }}

@@ -153,7 +153,7 @@ public class RabbitMQConfig {
      */
     @Bean
     public Queue expiryDelayQueue(AppProperties props) {
-        long ttlMs = (long) props.getPayment().getWindowMinutes() * 60 * 1000;
+        long ttlMs = props.getPayment().resolveWindowMs();
         Map<String, Object> args = new HashMap<>();
         args.put("x-message-ttl", ttlMs);
         args.put("x-dead-letter-exchange", EXPIRY_DLX);

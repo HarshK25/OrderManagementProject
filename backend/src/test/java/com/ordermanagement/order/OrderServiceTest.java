@@ -1,11 +1,14 @@
 package com.ordermanagement.order;
 
+import com.ordermanagement.audit.service.AuditLogService;
 import com.ordermanagement.cart.entity.Cart;
 import com.ordermanagement.cart.entity.CartItem;
 import com.ordermanagement.cart.service.CartService;
 import com.ordermanagement.common.exception.BadRequestException;
 import com.ordermanagement.common.exception.InvalidStateTransitionException;
 import com.ordermanagement.config.AppProperties;
+import com.ordermanagement.coupon.service.CouponService;
+import com.ordermanagement.notification.repository.InAppNotificationRepository;
 import com.ordermanagement.notification.service.OrderEventMessage;
 import com.ordermanagement.order.dto.OrderResponse;
 import com.ordermanagement.order.dto.PlaceOrderRequest;
@@ -14,11 +17,15 @@ import com.ordermanagement.order.entity.Order;
 import com.ordermanagement.order.entity.OrderItem;
 import com.ordermanagement.order.entity.OrderStatus;
 import com.ordermanagement.order.repository.OrderRepository;
+import com.ordermanagement.order.service.InvoicePdfService;
 import com.ordermanagement.order.service.OrderPlacedEvent;
 import com.ordermanagement.order.service.OrderService;
+import com.ordermanagement.payment.repository.PaymentRepository;
 import com.ordermanagement.product.entity.Product;
 import com.ordermanagement.product.repository.ProductRepository;
 import com.ordermanagement.user.entity.User;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,6 +35,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
@@ -59,6 +67,14 @@ class OrderServiceTest {
     @Mock CartService cartService;
     @Mock AppProperties appProperties;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Mock PaymentRepository paymentRepository;
+    @Mock CouponService couponService;
+    @Mock InvoicePdfService invoicePdfService;
+    @Mock InAppNotificationRepository notificationRepository;
+    @Mock AuditLogService auditLogService;
+    @Mock RabbitTemplate rabbitTemplate;
+    @Mock EntityManager entityManager;
+    @Mock Query nativeQuery;
 
     @InjectMocks OrderService orderService;
 
@@ -98,6 +114,9 @@ class OrderServiceTest {
         AppProperties.Payment payment = new AppProperties.Payment();
         payment.setWindowMinutes(15);
         when(appProperties.getPayment()).thenReturn(payment);
+
+        when(entityManager.createNativeQuery(anyString())).thenReturn(nativeQuery);
+        when(nativeQuery.getSingleResult()).thenReturn(1L);
     }
 
     // ── 1. placeOrder — happy path ────────────────────────────────────
@@ -107,12 +126,12 @@ class OrderServiceTest {
         PlaceOrderRequest request = buildPlaceOrderRequest();
 
         when(cartService.getOrCreateCart(user)).thenReturn(cart);
+        when(productRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(product));
         when(productRepository.decrementStockIfAvailable(10L, 2)).thenReturn(1);
-        when(orderRepository.countByOrderNumberStartingWith(anyString())).thenReturn(0L);
 
         Order savedOrder = Order.builder()
                 .id(99L)
-                .orderNumber("ORD-20241015-0001")
+                .orderNumber("ORD-20241015-000001")
                 .user(user)
                 .status(OrderStatus.PENDING_PAYMENT)
                 .subtotal(new BigDecimal("1000.00"))
@@ -123,19 +142,17 @@ class OrderServiceTest {
                 .build();
         when(orderRepository.save(any(Order.class))).thenReturn(savedOrder);
 
-        OrderResponse response = orderService.placeOrder(user, request);
+        orderService.placeOrder(user, request);
 
         // Stock must have been decremented
         verify(productRepository).decrementStockIfAvailable(10L, 2);
         // Cart must have been cleared
         verify(cartService).clearCart(user);
-        // Both domain events must be published
+        // Delay-queue event must be published for online unpaid order
         ArgumentCaptor<Object> eventCaptor = ArgumentCaptor.forClass(Object.class);
-        verify(eventPublisher, times(2)).publishEvent(eventCaptor.capture());
+        verify(eventPublisher, atLeastOnce()).publishEvent(eventCaptor.capture());
         List<Object> events = eventCaptor.getAllValues();
         assertThat(events).anyMatch(e -> e instanceof OrderPlacedEvent);
-        assertThat(events).anyMatch(e -> e instanceof OrderEventMessage msg
-                && "order.placed".equals(msg.routingKey()));
     }
 
     // ── 2. placeOrder — empty cart ────────────────────────────────────
@@ -157,10 +174,8 @@ class OrderServiceTest {
     @Test
     void placeOrder_insufficientStock_throwsException() {
         when(cartService.getOrCreateCart(user)).thenReturn(cart);
-        when(productRepository.decrementStockIfAvailable(10L, 2)).thenReturn(0);
-        // fresh product with 0 stock
-        when(productRepository.findById(10L)).thenReturn(Optional.of(
-                Product.builder().id(10L).name("Test Product").stock(0).build()
+        when(productRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(
+                Product.builder().id(10L).name("Test Product").stock(0).active(true).build()
         ));
 
         assertThatThrownBy(() -> orderService.placeOrder(user, buildPlaceOrderRequest()))

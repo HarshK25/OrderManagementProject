@@ -14,14 +14,12 @@ import com.ordermanagement.payment.entity.Payment;
 import com.ordermanagement.payment.entity.PaymentStatus;
 import com.ordermanagement.payment.repository.PaymentRepository;
 import com.ordermanagement.user.entity.User;
-import com.razorpay.RazorpayClient;
 import com.razorpay.RazorpayException;
 import com.razorpay.Utils;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.json.JSONObject;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +52,7 @@ public class PaymentService {
     private final OrderRepository orderRepository;
     private final PaymentRepository paymentRepository;
     private final AppProperties appProperties;
+    private final RazorpayGateway razorpayGateway;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -81,15 +80,7 @@ public class PaymentService {
 
         try {
             AppProperties.Razorpay rzConfig = appProperties.getRazorpay();
-            RazorpayClient client = new RazorpayClient(rzConfig.getKeyId(), rzConfig.getKeySecret());
-
-            JSONObject orderRequest = new JSONObject();
-            orderRequest.put("amount", amountPaise);
-            orderRequest.put("currency", "INR");
-            orderRequest.put("receipt", order.getOrderNumber());
-
-            com.razorpay.Order rzOrder = client.orders.create(orderRequest);
-            String razorpayOrderId = rzOrder.get("id");
+            String razorpayOrderId = razorpayGateway.createOrder(amountPaise, order.getOrderNumber());
 
             // Persist a payment record
             Payment payment = Payment.builder()
