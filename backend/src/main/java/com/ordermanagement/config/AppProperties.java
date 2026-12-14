@@ -23,6 +23,8 @@ public class AppProperties {
     private Admin admin = new Admin();
     private Cors cors = new Cors();
     private Groq groq = new Groq();
+    private RateLimit rateLimit = new RateLimit();
+    private Auth auth = new Auth();
 
     @Getter @Setter
     public static class Jwt {
@@ -69,5 +71,18 @@ public class AppProperties {
         private String model = "llama-3.3-70b-versatile";
         private int maxTokens = 300;
         private double temperature = 0.7;
+    }
+
+    @Getter @Setter
+    public static class RateLimit {
+        private boolean enabled = true;
+        private int authRequestsPerMinute = 10;
+        private int chatRequestsPerMinute = 15;
+    }
+
+    @Getter @Setter
+    public static class Auth {
+        private int maxFailedAttempts = 5;
+        private int lockoutMinutes = 15;
     }
 }

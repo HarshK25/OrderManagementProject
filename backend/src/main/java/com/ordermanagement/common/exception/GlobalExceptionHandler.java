@@ -167,6 +167,18 @@ public class GlobalExceptionHandler {
                         request.getRequestURI()));
     }
 
+    // ── 423 Account temporarily locked ────────────────────────────────
+
+    @ExceptionHandler(AccountLockedException.class)
+    public ResponseEntity<ErrorResponse> handleAccountLocked(
+            AccountLockedException ex, HttpServletRequest request) {
+
+        return ResponseEntity.status(HttpStatus.LOCKED).body(
+                ErrorResponse.of(423, "ACCOUNT_LOCKED",
+                        ex.getMessage(),
+                        request.getRequestURI()));
+    }
+
     // ── 404 Resource not found ────────────────────────────────────────
 
     @ExceptionHandler(ResourceNotFoundException.class)

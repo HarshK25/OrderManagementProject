@@ -6,7 +6,10 @@ import com.ordermanagement.common.dto.ErrorResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -20,6 +23,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -53,9 +57,11 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthFilter;
+    private final RateLimitFilter rateLimitFilter;
     private final UserDetailsService userDetailsService;
     private final AppProperties appProperties;
     private final ObjectMapper objectMapper;
+    private final Environment environment;
 
     // ── Filter Chain ──────────────────────────────────────────────────
 
@@ -64,6 +70,16 @@ public class SecurityConfig {
         http
             .csrf(csrf -> csrf.disable())
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+            .headers(headers -> headers
+                .contentTypeOptions(Customizer.withDefaults())
+                .frameOptions(frame -> frame.deny())
+                .referrerPolicy(referrer -> referrer.policy(
+                        ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                .contentSecurityPolicy(csp -> csp.policyDirectives(
+                        "default-src 'self'; frame-ancestors 'none'; object-src 'none'"))
+                .permissionsPolicy(permissions -> permissions.policy(
+                        "geolocation=(), microphone=(), camera=()"))
+            )
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 
             // ── Custom 401 / 403 JSON responses ─────────────────────
@@ -86,36 +102,41 @@ public class SecurityConfig {
             )
 
             // ── Route authorization ───────────────────────────────────
-            .authorizeHttpRequests(auth -> auth
+            .authorizeHttpRequests(auth -> {
                 // Public auth endpoints
-                .requestMatchers("/api/auth/**").permitAll()
+                auth.requestMatchers("/api/auth/**").permitAll();
 
                 // Public read-only catalogue
-                .requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/categories/**").permitAll()
+                auth.requestMatchers(HttpMethod.GET, "/api/products/**").permitAll();
+                auth.requestMatchers(HttpMethod.GET, "/api/categories/**").permitAll();
 
                 // Public chatbot — no login required
-                .requestMatchers("/api/chat/**").permitAll()
+                auth.requestMatchers("/api/chat/**").permitAll();
 
                 // Razorpay server-to-server webhook (verified via X-Razorpay-Signature HMAC)
-                .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
+                auth.requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll();
 
-                // Developer test endpoints (only visible in dev profile anyway)
-                .requestMatchers("/api/test/**").permitAll()
+                // Developer test endpoints (permitted only in dev profile)
+                if (environment.acceptsProfiles(Profiles.of("dev"))) {
+                    auth.requestMatchers("/api/test/**").permitAll();
+                } else {
+                    auth.requestMatchers("/api/test/**").denyAll();
+                }
 
                 // Actuator + API docs
-                .requestMatchers("/actuator/**").permitAll()
-                .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/api-docs/**").permitAll()
+                auth.requestMatchers("/actuator/**").permitAll();
+                auth.requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/api-docs/**").permitAll();
 
                 // Admin-only area
-                .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                auth.requestMatchers("/api/admin/**").hasRole("ADMIN");
 
                 // Everything else requires authentication
-                .anyRequest().authenticated()
-            )
+                auth.anyRequest().authenticated();
+            })
 
-            // ── JWT filter before the default username/password filter ──
+            // ── Rate limit before JWT auth, JWT before UsernamePasswordAuthenticationFilter ──
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(rateLimitFilter, JwtAuthenticationFilter.class)
 
             .authenticationProvider(authenticationProvider());
 
@@ -154,8 +175,8 @@ public class SecurityConfig {
         config.setAllowedOrigins(origins);
 
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
-        config.setExposedHeaders(List.of("Authorization"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Idempotency-Key"));
+        config.setExposedHeaders(List.of("Authorization", "X-RateLimit-Remaining", "Retry-After"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 

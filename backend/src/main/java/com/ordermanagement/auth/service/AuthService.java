@@ -7,6 +7,7 @@ import com.ordermanagement.auth.dto.RegisterRequest;
 import com.ordermanagement.auth.entity.RefreshToken;
 import com.ordermanagement.auth.repository.RefreshTokenRepository;
 import com.ordermanagement.common.exception.AccountBlockedException;
+import com.ordermanagement.common.exception.AccountLockedException;
 import com.ordermanagement.common.exception.BadRequestException;
 import com.ordermanagement.common.exception.ConflictException;
 import com.ordermanagement.config.AppProperties;
@@ -27,11 +28,14 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Authentication business logic.
@@ -53,10 +57,12 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 public class AuthService {
 
-    private static final String REG_OTP_PREFIX   = "oms:auth:reg_otp:";
-    private static final String RESET_OTP_PREFIX = "oms:auth:reset_otp:";
-    private static final Duration OTP_TTL        = Duration.ofMinutes(10);
-    private static final SecureRandom SECURE_RNG = new SecureRandom();
+    private static final String REG_OTP_PREFIX    = "oms:auth:reg_otp:";
+    private static final String RESET_OTP_PREFIX  = "oms:auth:reset_otp:";
+    private static final String LOGIN_FAIL_PREFIX = "oms:auth:login_fail:";
+    private static final String LOGIN_LOCK_PREFIX = "oms:auth:login_lock:";
+    private static final Duration OTP_TTL         = Duration.ofMinutes(10);
+    private static final SecureRandom SECURE_RNG  = new SecureRandom();
 
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -69,6 +75,8 @@ public class AuthService {
     private final ObjectMapper objectMapper;
 
     private final Map<String, String> localOtpFallback = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> localLoginFailFallback = new ConcurrentHashMap<>();
+    private final Map<String, Instant> localLoginLockFallback = new ConcurrentHashMap<>();
 
     // ── Register (Direct + 2-step Email Confirmation OTP) ────────────
 
@@ -306,12 +314,13 @@ public class AuthService {
 
     @Transactional
     public AuthResponse login(LoginRequest request) {
-        String email = request.getEmail().toLowerCase();
+        String email = request.getEmail().trim().toLowerCase();
 
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new BadRequestException("Invalid email or password"));
+        checkAccountLocked(email);
 
-        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+        User user = userRepository.findByEmail(email).orElse(null);
+        if (user == null || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            recordFailedLoginAttempt(email);
             throw new BadRequestException("Invalid email or password");
         }
 
@@ -319,8 +328,89 @@ public class AuthService {
             throw new AccountBlockedException(email);
         }
 
+        clearFailedLoginAttempts(email);
         log.info("User logged in: {}", email);
         return issueTokenPair(user);
+    }
+
+    private void checkAccountLocked(String email) {
+        String lockKey = LOGIN_LOCK_PREFIX + email;
+        if (redisTemplate != null) {
+            try {
+                if (Boolean.TRUE.equals(redisTemplate.hasKey(lockKey))) {
+                    Long expireSeconds = redisTemplate.getExpire(lockKey, TimeUnit.SECONDS);
+                    long minutes = (expireSeconds != null && expireSeconds > 0)
+                            ? (long) Math.ceil(expireSeconds / 60.0)
+                            : appProperties.getAuth().getLockoutMinutes();
+                    throw new AccountLockedException(minutes);
+                }
+            } catch (AccountLockedException ex) {
+                throw ex;
+            } catch (Exception e) {
+                log.warn("Redis lock check failed ({}), checking local fallback", e.getMessage());
+            }
+        }
+        Instant lockedUntil = localLoginLockFallback.get(email);
+        if (lockedUntil != null) {
+            if (Instant.now().isBefore(lockedUntil)) {
+                long secondsLeft = Duration.between(Instant.now(), lockedUntil).getSeconds();
+                long minutes = (long) Math.ceil(Math.max(1L, secondsLeft) / 60.0);
+                throw new AccountLockedException(minutes);
+            }
+            localLoginLockFallback.remove(email);
+        }
+    }
+
+    private void recordFailedLoginAttempt(String email) {
+        int maxAttempts = Math.max(1, appProperties.getAuth().getMaxFailedAttempts());
+        int lockoutMinutes = Math.max(1, appProperties.getAuth().getLockoutMinutes());
+        Duration lockoutDuration = Duration.ofMinutes(lockoutMinutes);
+
+        String failKey = LOGIN_FAIL_PREFIX + email;
+        String lockKey = LOGIN_LOCK_PREFIX + email;
+
+        if (redisTemplate != null) {
+            try {
+                Long attempts = redisTemplate.opsForValue().increment(failKey);
+                if (attempts != null) {
+                    if (attempts == 1L) {
+                        redisTemplate.expire(failKey, lockoutDuration);
+                    }
+                    if (attempts >= maxAttempts) {
+                        redisTemplate.opsForValue().set(lockKey, "LOCKED", lockoutDuration);
+                        redisTemplate.delete(failKey);
+                        log.warn("Account {} temporarily locked for {} min after {} failed login attempts",
+                                email, lockoutMinutes, attempts);
+                    }
+                }
+                return;
+            } catch (Exception e) {
+                log.warn("Redis failed-login increment failed ({}), using local fallback", e.getMessage());
+            }
+        }
+
+        int attempts = localLoginFailFallback
+                .computeIfAbsent(email, k -> new AtomicInteger(0))
+                .incrementAndGet();
+        if (attempts >= maxAttempts) {
+            localLoginLockFallback.put(email, Instant.now().plus(lockoutDuration));
+            localLoginFailFallback.remove(email);
+            log.warn("Account {} temporarily locked (local fallback) for {} min after {} failed login attempts",
+                    email, lockoutMinutes, attempts);
+        }
+    }
+
+    private void clearFailedLoginAttempts(String email) {
+        if (redisTemplate != null) {
+            try {
+                redisTemplate.delete(LOGIN_FAIL_PREFIX + email);
+                redisTemplate.delete(LOGIN_LOCK_PREFIX + email);
+            } catch (Exception e) {
+                log.debug("Redis failed-login cleanup error: {}", e.getMessage());
+            }
+        }
+        localLoginFailFallback.remove(email);
+        localLoginLockFallback.remove(email);
     }
 
     // ── Refresh ───────────────────────────────────────────────────────

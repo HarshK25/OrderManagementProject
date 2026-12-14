@@ -89,9 +89,10 @@ public class CouponService {
 
     @Transactional
     public void incrementUsage(String code) {
-        couponRepository.findByCodeIgnoreCase(code.trim()).ifPresent(c -> {
-            c.setUsedCount((c.getUsedCount() == null ? 0 : c.getUsedCount()) + 1);
-            couponRepository.save(c);
-        });
+        String normalized = code.trim().toUpperCase();
+        int updated = couponRepository.incrementUsageIfAvailable(normalized);
+        if (updated == 0) {
+            throw new BadRequestException("Coupon " + normalized + " usage limit reached");
+        }
     }
 }
