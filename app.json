@@ -64,8 +64,8 @@
       "required": false
     },
     "CORS_ALLOWED_ORIGINS": {
-      "description": "Comma-separated Cloudflare Pages frontend origins allowed by backend CORS",
-      "value": "https://spopverse.harshkala.me,https://shopverse.harshkala.me"
+      "description": "Cloudflare Pages frontend origin allowed by backend CORS",
+      "value": "https://shopverse.harshkala.me"
     }
   }
 }
