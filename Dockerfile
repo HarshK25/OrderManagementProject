@@ -1,6 +1,6 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # Backend Dockerfile for Heroku Container Stack (heroku.yml)
-# Frontend is hosted separately on Cloudflare Pages (VITE_API_BASE_URL).
+# Frontend is hosted separately on Cloudflare Pages / Workers (VITE_API_BASE_URL).
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Stage 1: Build Spring Boot JAR (Maven + JDK 21)
@@ -20,10 +20,11 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 WORKDIR /app
 
 COPY --from=builder /backend/target/*.jar app.jar
-RUN chown appuser:appgroup app.jar
+RUN printf '#!/bin/sh\nexec java -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/./urandom -Dserver.port="${PORT:-8080}" -Dspring.profiles.active="${SPRING_PROFILES_ACTIVE:-prod}" -jar /app/app.jar\n' > /app/start.sh && \
+    chmod +x /app/start.sh && \
+    chown -R appuser:appgroup /app
 
 USER appuser
-ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/./urandom"
 EXPOSE 8080
 
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -Dserver.port=${PORT:-8080} -Dspring.profiles.active=${SPRING_PROFILES_ACTIVE:-prod} -jar app.jar"]
+CMD ["/app/start.sh"]
