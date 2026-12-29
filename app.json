@@ -64,8 +64,8 @@
       "required": false
     },
     "CORS_ALLOWED_ORIGINS": {
-      "description": "Comma-separated allowed origins if serving frontend externally",
-      "value": "https://your-app-name.herokuapp.com"
+      "description": "Comma-separated Cloudflare Pages frontend origins allowed by backend CORS",
+      "value": "https://spopverse.harshkala.me,https://shopverse.harshkala.me"
     }
   }
 }

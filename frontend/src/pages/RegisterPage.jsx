@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import axios from 'axios'
 import { Mail, ArrowLeft, ShieldCheck } from 'lucide-react'
+import { publicApi } from '../api/axiosInstance'
 import { PageTransition } from '../components/ui/GlassUI'
 import BrandLogo from '../components/BrandLogo'
 import { validateEmail, extractApiError } from '../utils/validation'
@@ -40,7 +40,7 @@ export default function RegisterPage() {
 
     setLoading(true)
     try {
-      const { data } = await axios.post('/api/auth/register/send-otp', {
+      const { data } = await publicApi.post('/auth/register/send-otp', {
         name: form.name.trim(),
         email: form.email.trim().toLowerCase(),
         password: form.password,
@@ -65,7 +65,7 @@ export default function RegisterPage() {
 
     setLoading(true)
     try {
-      await axios.post('/api/auth/register/verify-otp', {
+      await publicApi.post('/auth/register/verify-otp', {
         email: form.email.trim().toLowerCase(),
         otp: otp.trim(),
       })

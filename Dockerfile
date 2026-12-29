@@ -1,18 +1,10 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# Unified Full-Stack Dockerfile for Heroku Container Stack (heroku.yml)
-# Builds React 18 SPA (frontend) + Spring Boot 3.3 API (backend) into one dyno.
+# Backend Dockerfile for Heroku Container Stack (heroku.yml)
+# Frontend is hosted separately on Cloudflare Pages (VITE_API_BASE_URL).
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Stage 1: Build React SPA
-FROM node:20-alpine AS frontend-builder
-WORKDIR /frontend
-COPY frontend/package.json frontend/package-lock.json* ./
-RUN npm install --no-audit
-COPY frontend/ .
-RUN npm run build
-
-# Stage 2: Build Spring Boot JAR with bundled frontend static assets
-FROM eclipse-temurin:21-jdk-alpine AS backend-builder
+# Stage 1: Build Spring Boot JAR (Maven + JDK 21)
+FROM eclipse-temurin:21-jdk-alpine AS builder
 WORKDIR /backend
 COPY backend/pom.xml .
 COPY backend/.mvn/ .mvn/
@@ -20,15 +12,14 @@ COPY backend/mvnw .
 RUN chmod +x mvnw && ./mvnw dependency:go-offline -q
 
 COPY backend/src/ src/
-COPY --from=frontend-builder /frontend/dist/ src/main/resources/static/
 RUN ./mvnw package -DskipTests -q
 
-# Stage 3: Slim runtime (respects Heroku dynamic $PORT)
+# Stage 2: Slim JRE runtime (respects Heroku dynamic $PORT)
 FROM eclipse-temurin:21-jre-alpine AS runtime
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 WORKDIR /app
 
-COPY --from=backend-builder /backend/target/*.jar app.jar
+COPY --from=builder /backend/target/*.jar app.jar
 RUN chown appuser:appgroup app.jar
 
 USER appuser

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useCallback } from 'react'
-import axios from 'axios'
+import { publicApi } from '../api/axiosInstance'
 
 /**
  * AuthContext — stores user info and tokens in localStorage.
@@ -18,7 +18,7 @@ export function AuthProvider({ children }) {
   })
 
   const login = useCallback(async (email, password) => {
-    const { data } = await axios.post('/api/auth/login', { email, password })
+    const { data } = await publicApi.post('/auth/login', { email, password })
     localStorage.setItem('accessToken', data.accessToken)
     localStorage.setItem('refreshToken', data.refreshToken)
     // Backend returns user info as flat fields alongside the tokens
@@ -33,7 +33,7 @@ export function AuthProvider({ children }) {
       const token = localStorage.getItem('accessToken')
       const refreshToken = localStorage.getItem('refreshToken')
       if (token) {
-        await axios.post('/api/auth/logout', { refreshToken }, {
+        await publicApi.post('/auth/logout', { refreshToken }, {
           headers: { Authorization: `Bearer ${token}` },
         })
       }

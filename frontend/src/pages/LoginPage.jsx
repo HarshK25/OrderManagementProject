@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, Link, useLocation } from 'react-router-dom'
-import axios from 'axios'
 import { Mail, KeyRound, ArrowLeft, CheckCircle2 } from 'lucide-react'
+import { publicApi } from '../api/axiosInstance'
 import { useAuth } from '../context/AuthContext'
 import { PageTransition } from '../components/ui/GlassUI'
 import BrandLogo from '../components/BrandLogo'
@@ -69,7 +69,7 @@ export default function LoginPage() {
 
     setLoading(true)
     try {
-      const { data } = await axios.post('/api/auth/forgot-password', {
+      const { data } = await publicApi.post('/auth/forgot-password', {
         email: resetEmail.trim().toLowerCase(),
       })
       setNotice(data.message || 'Reset code sent to your email.')
@@ -100,7 +100,7 @@ export default function LoginPage() {
 
     setLoading(true)
     try {
-      const { data } = await axios.post('/api/auth/reset-password', {
+      const { data } = await publicApi.post('/auth/reset-password', {
         email: resetEmail.trim().toLowerCase(),
         otp: resetOtp.trim(),
         newPassword,

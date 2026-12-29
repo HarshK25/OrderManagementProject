@@ -1,11 +1,26 @@
 import axios from 'axios'
 
+const rawApiOrigin = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '')
+
 /**
- * Axios instance with base URL and default JSON headers.
- * The Vite dev proxy forwards /api/* to http://localhost:8080.
+ * Resolved API base URL:
+ *  - Local Vite dev / Nginx / same-origin: '/api'
+ *  - Split deployment (Cloudflare Pages -> Heroku): '<VITE_API_BASE_URL>/api'
  */
+export const API_BASE_URL = rawApiOrigin
+  ? (rawApiOrigin.endsWith('/api') ? rawApiOrigin : `${rawApiOrigin}/api`)
+  : '/api'
+
+/**
+ * Public Axios client (no 401 refresh loop interceptor) for login, OTP, and token refresh.
+ */
+export const publicApi = axios.create({
+  baseURL: API_BASE_URL,
+  headers: { 'Content-Type': 'application/json' },
+})
+
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: API_BASE_URL,
   headers: { 'Content-Type': 'application/json' },
 })
 
@@ -61,7 +76,7 @@ api.interceptors.response.use(
       }
 
       try {
-        const { data } = await axios.post('/api/auth/refresh', { refreshToken })
+        const { data } = await publicApi.post('/auth/refresh', { refreshToken })
         localStorage.setItem('accessToken', data.accessToken)
         localStorage.setItem('refreshToken', data.refreshToken)
 
