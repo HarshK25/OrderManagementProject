@@ -1,0 +1,71 @@
+{
+  "name": "ShopVerse — Order Management Platform",
+  "description": "Full-stack multi-vendor e-commerce & order management platform (Spring Boot 3.3, Java 21, React 18, PostgreSQL, Redis, RabbitMQ, Razorpay, Groq AI).",
+  "repository": "https://github.com/HarshK25/OrderManagementProject",
+  "stack": "container",
+  "keywords": [
+    "java",
+    "spring-boot",
+    "react",
+    "ecommerce",
+    "postgresql",
+    "redis",
+    "rabbitmq",
+    "razorpay"
+  ],
+  "addons": [
+    "heroku-postgresql:essential-0",
+    "heroku-redis:mini",
+    "cloudamqp:lemur"
+  ],
+  "env": {
+    "SPRING_PROFILES_ACTIVE": {
+      "description": "Active Spring profile for Heroku deployment",
+      "value": "prod"
+    },
+    "JWT_SECRET": {
+      "description": "HS512 signing key (at least 64 characters / 512 bits)",
+      "generator": "secret"
+    },
+    "ADMIN_EMAIL": {
+      "description": "Seeded admin login email",
+      "required": true
+    },
+    "ADMIN_PASSWORD": {
+      "description": "Seeded admin login password",
+      "required": true
+    },
+    "ADMIN_NAME": {
+      "description": "Seeded admin display name",
+      "value": "System Admin"
+    },
+    "RAZORPAY_KEY_ID": {
+      "description": "Razorpay API Key ID (test or live)",
+      "required": false
+    },
+    "RAZORPAY_KEY_SECRET": {
+      "description": "Razorpay API Key Secret",
+      "required": false
+    },
+    "RAZORPAY_WEBHOOK_SECRET": {
+      "description": "Razorpay webhook HMAC verification secret",
+      "required": false
+    },
+    "GROQ_API_KEY": {
+      "description": "Groq API key for AI shopping assistant and analytics features",
+      "required": false
+    },
+    "MAIL_USERNAME": {
+      "description": "Gmail SMTP username for OTP & order notification emails",
+      "required": false
+    },
+    "MAIL_PASSWORD": {
+      "description": "Gmail SMTP 16-char App Password",
+      "required": false
+    },
+    "CORS_ALLOWED_ORIGINS": {
+      "description": "Comma-separated allowed origins if serving frontend externally",
+      "value": "https://your-app-name.herokuapp.com"
+    }
+  }
+}

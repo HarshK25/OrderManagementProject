@@ -76,7 +76,14 @@ public class SecurityConfig {
                 .referrerPolicy(referrer -> referrer.policy(
                         ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
                 .contentSecurityPolicy(csp -> csp.policyDirectives(
-                        "default-src 'self'; frame-ancestors 'none'; object-src 'none'"))
+                        "default-src 'self'; " +
+                        "script-src 'self' https://checkout.razorpay.com; " +
+                        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+                        "font-src 'self' data: https://fonts.gstatic.com; " +
+                        "img-src 'self' data: https:; " +
+                        "connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com; " +
+                        "frame-src https://api.razorpay.com https://checkout.razorpay.com; " +
+                        "frame-ancestors 'none'; object-src 'none'"))
                 .permissionsPolicy(permissions -> permissions.policy(
                         "geolocation=(), microphone=(), camera=()"))
             )
@@ -126,6 +133,19 @@ public class SecurityConfig {
                 // Actuator + API docs
                 auth.requestMatchers("/actuator/**").permitAll();
                 auth.requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/api-docs/**").permitAll();
+
+                // Bundled React SPA static assets & client-side GET routes (Heroku single-dyno mode)
+                auth.requestMatchers(request -> {
+                    if (!HttpMethod.GET.matches(request.getMethod())) {
+                        return false;
+                    }
+                    String uri = request.getRequestURI();
+                    return !uri.equals("/api")
+                            && !uri.startsWith("/api/")
+                            && !uri.startsWith("/actuator")
+                            && !uri.startsWith("/swagger-ui")
+                            && !uri.startsWith("/api-docs");
+                }).permitAll();
 
                 // Admin-only area
                 auth.requestMatchers("/api/admin/**").hasRole("ADMIN");

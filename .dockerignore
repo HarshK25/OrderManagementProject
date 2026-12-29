@@ -1,0 +1,10 @@
+.git
+.github
+.idea
+.vscode
+.env
+*.mp4
+*.md
+frontend/node_modules
+frontend/dist
+backend/target
