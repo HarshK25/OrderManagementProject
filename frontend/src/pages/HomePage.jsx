@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import api from '../api/axiosInstance'
 import { useAuth } from '../context/AuthContext'
-import { ProductImage, SkeletonCard, PageTransition, formatINR } from '../components/ui/GlassUI'
+import { ProductImage, SkeletonCard, EmptyState, PageTransition, formatINR } from '../components/ui/GlassUI'
 
 const CATEGORY_ICONS = {
   Technology: Smartphone,
@@ -52,11 +52,11 @@ export default function HomePage() {
       }).catch(() => ({ data: { topSearches: [], basedOn: [], products: [] } })),
     ])
       .then(([prodRes, catRes, recRes]) => {
-        setProducts(prodRes.data?.content || [])
-        setCategories(catRes.data || [])
-        setTopSearches(recRes.data?.topSearches || [])
-        setBasedOnTerms(recRes.data?.basedOn || [])
-        setRecommended(recRes.data?.products || [])
+        setProducts(Array.isArray(prodRes.data?.content) ? prodRes.data.content : [])
+        setCategories(Array.isArray(catRes.data) ? catRes.data : [])
+        setTopSearches(Array.isArray(recRes.data?.topSearches) ? recRes.data.topSearches : [])
+        setBasedOnTerms(Array.isArray(recRes.data?.basedOn) ? recRes.data.basedOn : [])
+        setRecommended(Array.isArray(recRes.data?.products) ? recRes.data.products : [])
       })
       .catch(() => {})
       .finally(() => setLoading(false))
@@ -141,6 +141,7 @@ export default function HomePage() {
       </section>
 
       {/* 3. Hero Sale Spotlight Banner */}
+      {(loading || activeBanner) && (
       <section data-enter className="relative rounded-2xl overflow-hidden border border-[var(--border)] bg-[var(--surface)]">
         {loading || !activeBanner ? (
           <SkeletonCard className="h-64 sm:h-80" />
@@ -236,6 +237,7 @@ export default function HomePage() {
           </div>
         )}
       </section>
+      )}
 
       {/* 4. "Still looking for these?" Shelf (Flipkart-style personalized card row) */}
       {stillLooking.length > 0 && (
@@ -372,6 +374,12 @@ export default function HomePage() {
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
             {[...Array(8)].map((_, i) => <SkeletonCard key={i} className="h-56 sm:h-72" />)}
           </div>
+        ) : topDeals.length === 0 ? (
+          <EmptyState
+            icon={Tag}
+            title="Storefront ready — connecting to catalog API"
+            description="No products loaded yet. Once the backend API is running and linked via VITE_API_BASE_URL, live products, categories, and checkout will appear here automatically."
+          />
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
             {topDeals.map((p) => {

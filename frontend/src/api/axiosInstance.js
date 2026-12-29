@@ -45,8 +45,21 @@ const processQueue = (error, token = null) => {
   failedQueue = []
 }
 
+const rejectHtmlFallback = (response) => {
+  const contentType = response?.headers?.['content-type'] || ''
+  if (
+    typeof response?.data === 'string' &&
+    (contentType.includes('text/html') || /^\s*<!doctype\s+html/i.test(response.data))
+  ) {
+    return Promise.reject(new Error('API backend is unreachable (received HTML instead of JSON).'))
+  }
+  return response
+}
+
+publicApi.interceptors.response.use(rejectHtmlFallback)
+
 api.interceptors.response.use(
-  (response) => response,
+  rejectHtmlFallback,
   async (error) => {
     const originalRequest = error.config
 
